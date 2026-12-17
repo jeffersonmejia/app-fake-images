@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { ArrowLeft, ArrowRight, BookOpenText, CalendarDays, Eye, FileText, Heart, Image as ImageIcon, Landmark, LoaderCircle, MapPin, Newspaper, Plus, TrendingUp, UserRound, Users, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpenText, CalendarDays, Eye, FileText, Heart, Image as ImageIcon, Landmark, LoaderCircle, MapPin, Newspaper, Plus, TrendingUp, Upload, UserRound, Users, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { z } from "zod";
 import styles from "@/app/page.module.css";
@@ -103,6 +103,11 @@ const imageVerificationSchema = z.object({
   reasonCode: z.string().optional(),
 });
 type ImageVerification = z.infer<typeof imageVerificationSchema>;
+
+function formatImageVerificationMessage(verification: ImageVerification) {
+  const score = (verification.score ?? 0).toFixed(2);
+  return `Tu imagen es ${score} generada por IA. La prensa debe ser responsable con la información que comunica a su público, no se permite el uso de imágenes IA para la difusión de noticias.`;
+}
 
 type Story = {
   id: string;
@@ -341,7 +346,7 @@ function NewsPost({ story }: { story: Story }) {
         {story.isLocalDraft && <span className={styles.demoBadge}>Borrador local — no publicado</span>}
         <h2 className={styles.storyTitle}>{story.title}</h2>
         {story.imageVerification?.classification && <p className={styles.modelResult}>
-          El clasificador estima que la imagen es {story.imageVerification.classification === "PROBABLE_AI" ? "probablemente generada por IA" : "probablemente real"} (puntaje {story.imageVerification.score?.toFixed(3)}). Esto no verifica la noticia.
+          {formatImageVerificationMessage(story.imageVerification)}
         </p>}
         <p className={styles.storyExcerpt}>{previewText}{showReadMore && <button className={styles.readMoreButton} type="button" onClick={() => setIsDetailsOpen(true)}>Ver más</button>}</p>
       </div>
@@ -506,11 +511,19 @@ function CreateStoryModal({ onClose, onCreate }: { onClose: () => void; onCreate
             {imageFile && <option value="uploaded">Imagen cargada: {imageFile.name}</option>}
             {visuals.map((item) => <option key={item.image} value={item.image}>{item.category}</option>)}
           </select>
-          <label htmlFor="image-upload">Fotografía de la noticia (JPEG, PNG o WebP; hasta 10 MB)</label>
-          <input id="image-upload" type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { const file = event.target.files?.[0] ?? null; event.target.value = ""; void selectImageFile(file); }} />
-          {imageFile && <p className={styles.formHint}>Imagen seleccionada: {imageFile.name}. Se guardará en el servidor local de archivos.</p>}
+          <span className={styles.fieldLabel}>Fotografía de la noticia</span>
+          <div className={styles.fileUploadControl}>
+            <input id="image-upload" className={styles.fileInputHidden} type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { const file = event.target.files?.[0] ?? null; event.target.value = ""; void selectImageFile(file); }} />
+            <label htmlFor="image-upload" className={styles.fileUploadTrigger}>
+              <span className={styles.fileUploadIcon} aria-hidden="true"><Upload size={17} strokeWidth={1.9} /></span>
+              <span className={styles.fileUploadCopy}>
+                <span className={styles.fileUploadTitle}>{imageFile ? "Cambiar fotografía" : "Subir fotografía"}</span>
+                <span className={styles.fileUploadMeta}>{imageFile ? imageFile.name : "JPEG, PNG o WebP · hasta 10 MB"}</span>
+              </span>
+            </label>
+          </div>
           {isVerifyingImage && <p className={styles.formHint} role="status"><LoaderCircle size={14} aria-hidden="true" />Analizando con el modelo local…</p>}
-          {imageVerification?.classification && <p className={styles.modelResult} role="status">El clasificador estima que la imagen es {imageVerification.classification === "PROBABLE_AI" ? "probablemente generada por IA" : "probablemente real"} (puntaje {imageVerification.score?.toFixed(3)}). No verifica la veracidad de la noticia.</p>}
+          {imageVerification?.classification && <p className={styles.modelResult} role="status">{formatImageVerificationMessage(imageVerification)}</p>}
           {imageVerification && !imageVerification.classification && <p className={styles.formHint} role="status">{imageVerification.status === "NOT_CONFIGURED" ? "El servicio de análisis no está configurado." : imageVerification.status === "UNAVAILABLE" ? "El servicio de análisis no está disponible; no hay resultado." : "El modelo no pudo emitir un resultado concluyente."}</p>}
           {verificationMessage && <p className={styles.formHint} role="status">{verificationMessage}</p>}
           <p className={styles.formHint}>La noticia queda como borrador local y solo vive en esta sesión.</p>
