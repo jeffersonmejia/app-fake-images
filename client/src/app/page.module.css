@@ -109,9 +109,7 @@
 .heatmapOverlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .heatmapFooter { position: absolute; inset: auto 10px 10px 10px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; pointer-events: none; }
 .heatmapIndicator { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; background: rgb(22 36 43 / 80%); color: #fff; font-size: 10px; font-weight: 600; backdrop-filter: blur(4px); }
-.heatmapDotAi { width: 7px; height: 7px; border-radius: 50%; background: #ef5350; }
-.heatmapDotReal { width: 7px; height: 7px; border-radius: 50%; background: #64c4d8; }
-.heatmapScale { width: 38px; height: 5px; border-radius: 999px; background: linear-gradient(90deg, rgb(239 83 80 / 20%) 0%, #ef5350 100%); }
+.heatmapScale { width: 64px; height: 6px; border-radius: 999px; background: linear-gradient(90deg, #2f8ab3 0%, #f5a623 55%, #e53935 100%); }
 .heatmapFloatingToggle { pointer-events: auto; padding: 5px 10px; border: 1px solid rgb(255 255 255 / 22%); border-radius: 999px; background: rgb(22 36 43 / 80%); color: #fff; font-size: 10px; font-weight: 600; cursor: pointer; backdrop-filter: blur(4px); }
 .heatmapFloatingToggle:hover { background: rgb(22 36 43 / 95%); }
 .heatmapFloatingToggle:focus-visible { outline: 3px solid #72b9d0; outline-offset: 2px; }

@@ -172,18 +172,23 @@ function ImageHeatmapPreview({
   src,
   alt,
   heatmap,
+  globalScore,
 }: {
   src: string;
   alt: string;
   heatmap?: ImageVerification["heatmap"];
+  globalScore?: number;
 }) {
   const [showZones, setShowZones] = useState(true);
-  const gradId = useId().replace(/:/g, "");
-  const hotspots = heatmap
+  const gradBaseId = useId().replace(/:/g, "");
+  const highGradId = `${gradBaseId}-high`;
+  const midGradId = `${gradBaseId}-mid`;
+  const showHeatmapForImage = (globalScore ?? 0) >= 0.3;
+  const hotspots = heatmap && showHeatmapForImage
     ? heatmap.values.flatMap((row, rowIndex) =>
         row
           .map((score, colIndex) => ({ score, rowIndex, colIndex }))
-          .filter(({ score }) => score >= 0.55),
+          .filter(({ score }) => score >= 0.4),
       )
     : [];
 
@@ -198,10 +203,15 @@ function ImageHeatmapPreview({
           aria-hidden="true"
         >
           <defs>
-            <radialGradient id={gradId}>
+            <radialGradient id={highGradId}>
               <stop offset="0%" stopColor="#e53935" stopOpacity="0.62" />
               <stop offset="55%" stopColor="#ef5350" stopOpacity="0.28" />
               <stop offset="100%" stopColor="#ef5350" stopOpacity="0" />
+            </radialGradient>
+            <radialGradient id={midGradId}>
+              <stop offset="0%" stopColor="#f5a623" stopOpacity="0.45" />
+              <stop offset="55%" stopColor="#f5a623" stopOpacity="0.18" />
+              <stop offset="100%" stopColor="#f5a623" stopOpacity="0" />
             </radialGradient>
           </defs>
           {hotspots.map(({ score, rowIndex, colIndex }) => (
@@ -211,34 +221,27 @@ function ImageHeatmapPreview({
               cy={rowIndex + 0.5}
               rx={0.95}
               ry={0.95}
-              fill={`url(#${gradId})`}
-              opacity={Math.min(1, 0.45 + (score - 0.55) * 1.2)}
+              fill={`url(#${score >= 0.7 ? highGradId : midGradId})`}
+              opacity={score >= 0.7 ? Math.min(1, 0.55 + (score - 0.7) * 1.5) : 0.45 + (score - 0.4)}
             />
           ))}
         </svg>
       )}
       {heatmap && (
         <div className={styles.heatmapFooter}>
-          {hotspots.length > 0 ? (
-            <>
-              <div className={styles.heatmapIndicator} aria-label="Zonas identificadas como IA en rojo">
-                <span className={styles.heatmapDotAi} aria-hidden="true" />
-                <span>Zonas IA (Rojo)</span>
-                <span className={styles.heatmapScale} aria-hidden="true" />
-              </div>
-              <button
-                className={styles.heatmapFloatingToggle}
-                type="button"
-                onClick={() => setShowZones((value) => !value)}
-              >
-                {showZones ? "Ocultar" : "Mostrar"}
-              </button>
-            </>
-          ) : (
-            <div className={styles.heatmapIndicator}>
-              <span className={styles.heatmapDotReal} aria-hidden="true" />
-              <span>Sin zonas IA detectadas</span>
-            </div>
+          <div className={styles.heatmapIndicator} aria-label="Escala de color: azul real, amarillo medio, rojo IA">
+            <span>Real</span>
+            <span className={styles.heatmapScale} aria-hidden="true" />
+            <span>IA</span>
+          </div>
+          {hotspots.length > 0 && (
+            <button
+              className={styles.heatmapFloatingToggle}
+              type="button"
+              onClick={() => setShowZones((value) => !value)}
+            >
+              {showZones ? "Ocultar" : "Mostrar"}
+            </button>
           )}
         </div>
       )}
@@ -665,6 +668,7 @@ function CreateStoryModal({ onClose, onCreate }: { onClose: () => void; onCreate
               src={image}
               alt={imageFile ? `Vista previa de ${imageFile.name}` : "Vista previa de la fotografía"}
               heatmap={imageVerification?.heatmap}
+              globalScore={imageVerification?.score}
             />
           ) : (
             <div className={styles.stepPreviewEmpty}>

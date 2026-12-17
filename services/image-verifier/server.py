@@ -34,7 +34,7 @@ def frequency_maps(features: np.ndarray) -> np.ndarray:
     return channels.reshape(-1, 2, 8, 8, 2).transpose(0, 2, 3, 1, 4).reshape(-1, 8, 8, 4)
 
 
-def compute_heatmap(image: Image.Image, max_grid: int = 6) -> dict[str, object]:
+def compute_heatmap(image: Image.Image, global_std: np.ndarray, max_grid: int = 6) -> dict[str, object]:
     prepared = image
     if min(prepared.size) < CROP_SIZE:
         prepared = ImageOps.pad(prepared, (CROP_SIZE, CROP_SIZE), Image.Resampling.BILINEAR)
@@ -48,7 +48,7 @@ def compute_heatmap(image: Image.Image, max_grid: int = 6) -> dict[str, object]:
         for x in xs:
             crop = prepared.crop((x, y, x + CROP_SIZE, y + CROP_SIZE))
             feat = patch_features(np.asarray(crop, dtype=np.float32) / 255)
-            patch_vectors.append(np.concatenate((feat, feat)))
+            patch_vectors.append(np.concatenate((feat, global_std)))
     batch_maps = frequency_maps(np.stack(patch_vectors, axis=0))
     scores = MODEL(batch_maps, training=False).numpy().reshape(rows, cols)
     values = [[round(float(max(0.0, min(1.0, value))), 3) for value in row] for row in scores]
@@ -118,7 +118,8 @@ class VerificationHandler(BaseHTTPRequestHandler):
             with Image.open(BytesIO(image_bytes)) as source:
                 prepared = ImageOps.exif_transpose(source).convert("RGB")
                 features = extract_image(prepared)[None, :]
-                heatmap = compute_heatmap(prepared)
+                _, global_std = np.split(features[0], 2)
+                heatmap = compute_heatmap(prepared, global_std)
             maps = frequency_maps(features)
             score = float(MODEL(maps, training=False).numpy()[0, 0])
             if not math.isfinite(score) or not 0 <= score <= 1:
