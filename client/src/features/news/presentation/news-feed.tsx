@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { ArrowLeft, ArrowRight, BookOpenText, CalendarDays, Eye, FileText, Heart, Image as ImageIcon, Landmark, LoaderCircle, MapPin, Newspaper, Plus, TrendingUp, Upload, UserRound, Users, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { z } from "zod";
 import styles from "@/app/page.module.css";
 
@@ -101,12 +101,149 @@ const imageVerificationSchema = z.object({
   modelVersion: z.string().optional(),
   latencyMs: z.number().int().nonnegative().optional(),
   reasonCode: z.string().optional(),
+  heatmap: z.object({
+    rows: z.number().int().min(1).max(16),
+    cols: z.number().int().min(1).max(16),
+    values: z.array(z.array(z.number().min(0).max(1))).min(1),
+  }).optional(),
 });
 type ImageVerification = z.infer<typeof imageVerificationSchema>;
 
-function formatImageVerificationMessage(verification: ImageVerification) {
-  const score = (verification.score ?? 0).toFixed(2);
-  return `Tu imagen es ${score} generada por IA. La prensa debe ser responsable con la información que comunica a su público, no se permite el uso de imágenes IA para la difusión de noticias.`;
+const MAX_ALLOWED_AI_PERCENT = 70;
+
+function getAiPercent(score?: number) {
+  return Math.max(0, Math.min(100, Math.round((score ?? 0) * 100)));
+}
+
+function ImageVerificationCard({
+  verification,
+}: {
+  verification: ImageVerification;
+}) {
+  const percent = getAiPercent(verification.score);
+  const isBlocked = percent >= MAX_ALLOWED_AI_PERCENT;
+  const isAi = isBlocked || verification.classification === "PROBABLE_AI";
+  const radius = 25;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference * (1 - percent / 100);
+
+  return (
+    <div
+      className={`${styles.verificationCard} ${isAi ? styles.verificationCardAi : styles.verificationCardReal}`}
+      role="status"
+    >
+      <div className={styles.verificationMain}>
+        <div className={styles.verificationGauge} aria-hidden="true">
+          <svg viewBox="0 0 64 64" width="64" height="64">
+            <circle className={styles.gaugeTrack} cx="32" cy="32" r={radius} />
+            <circle
+              className={styles.gaugeProgress}
+              cx="32"
+              cy="32"
+              r={radius}
+              strokeDasharray={circumference}
+              strokeDashoffset={dashOffset}
+              transform="rotate(-90 32 32)"
+            />
+            <text className={styles.gaugeValue} x="32" y="32" textAnchor="middle" dominantBaseline="central">
+              {percent}%
+            </text>
+          </svg>
+        </div>
+        <div className={styles.verificationCopy}>
+          <p className={styles.verificationHeading}>
+            {isBlocked
+              ? "Imagen bloqueada (70% o más de IA)"
+              : isAi
+                ? "Alta probabilidad de imagen creada con IA"
+                : "Baja probabilidad de imagen creada con IA"}
+          </p>
+          <p className={styles.verificationText}>
+            Tu imagen es {percent}% generada por IA. La prensa debe ser responsable con la información que comunica a su público, no se permite el uso de imágenes IA para la difusión de noticias.
+          </p>
+          {isBlocked && <p className={styles.verificationBlockedNote}>Cambia la fotografía por una imagen real para poder continuar.</p>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ImageHeatmapPreview({
+  src,
+  alt,
+  heatmap,
+}: {
+  src: string;
+  alt: string;
+  heatmap?: ImageVerification["heatmap"];
+}) {
+  const [showZones, setShowZones] = useState(true);
+  const gradId = useId().replace(/:/g, "");
+  const hotspots = heatmap
+    ? heatmap.values.flatMap((row, rowIndex) =>
+        row
+          .map((score, colIndex) => ({ score, rowIndex, colIndex }))
+          .filter(({ score }) => score >= 0.55),
+      )
+    : [];
+
+  return (
+    <div className={styles.stepPreviewPane}>
+      <Image src={src} alt={alt} fill sizes="(max-width: 680px) 100vw, 340px" unoptimized />
+      {heatmap && showZones && hotspots.length > 0 && (
+        <svg
+          className={styles.heatmapOverlay}
+          viewBox={`0 0 ${heatmap.cols} ${heatmap.rows}`}
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <defs>
+            <radialGradient id={gradId}>
+              <stop offset="0%" stopColor="#e53935" stopOpacity="0.62" />
+              <stop offset="55%" stopColor="#ef5350" stopOpacity="0.28" />
+              <stop offset="100%" stopColor="#ef5350" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          {hotspots.map(({ score, rowIndex, colIndex }) => (
+            <ellipse
+              key={`${rowIndex}-${colIndex}`}
+              cx={colIndex + 0.5}
+              cy={rowIndex + 0.5}
+              rx={0.95}
+              ry={0.95}
+              fill={`url(#${gradId})`}
+              opacity={Math.min(1, 0.45 + (score - 0.55) * 1.2)}
+            />
+          ))}
+        </svg>
+      )}
+      {heatmap && (
+        <div className={styles.heatmapFooter}>
+          {hotspots.length > 0 ? (
+            <>
+              <div className={styles.heatmapIndicator} aria-label="Zonas identificadas como IA en rojo">
+                <span className={styles.heatmapDotAi} aria-hidden="true" />
+                <span>Zonas IA (Rojo)</span>
+                <span className={styles.heatmapScale} aria-hidden="true" />
+              </div>
+              <button
+                className={styles.heatmapFloatingToggle}
+                type="button"
+                onClick={() => setShowZones((value) => !value)}
+              >
+                {showZones ? "Ocultar" : "Mostrar"}
+              </button>
+            </>
+          ) : (
+            <div className={styles.heatmapIndicator}>
+              <span className={styles.heatmapDotReal} aria-hidden="true" />
+              <span>Sin zonas IA detectadas</span>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 type Story = {
@@ -345,9 +482,7 @@ function NewsPost({ story }: { story: Story }) {
       <div className={styles.postContent}>
         {story.isLocalDraft && <span className={styles.demoBadge}>Borrador local — no publicado</span>}
         <h2 className={styles.storyTitle}>{story.title}</h2>
-        {story.imageVerification?.classification && <p className={styles.modelResult}>
-          {formatImageVerificationMessage(story.imageVerification)}
-        </p>}
+        {story.imageVerification?.classification && <ImageVerificationCard verification={story.imageVerification} />}
         <p className={styles.storyExcerpt}>{previewText}{showReadMore && <button className={styles.readMoreButton} type="button" onClick={() => setIsDetailsOpen(true)}>Ver más</button>}</p>
       </div>
       <StoryImageCarousel story={story} onDoubleTap={likeFromPhoto} heartPulseKey={heartPulseKey} />
@@ -374,7 +509,7 @@ function CreateStoryModal({ onClose, onCreate }: { onClose: () => void; onCreate
   const [category, setCategory] = useState("ACTUALIDAD");
   const [summary, setSummary] = useState("");
   const [body, setBody] = useState("");
-  const [image, setImage] = useState(visuals[0].image);
+  const [image, setImage] = useState("");
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imageVerification, setImageVerification] = useState<ImageVerification | null>(null);
   const [isVerifyingImage, setIsVerifyingImage] = useState(false);
@@ -469,15 +604,13 @@ function CreateStoryModal({ onClose, onCreate }: { onClose: () => void; onCreate
     }
   };
 
-  const selectIllustration = (value: string) => {
-    if (image.startsWith("blob:")) URL.revokeObjectURL(image);
-    setImageFile(null);
-    setImage(value);
-    setImageVerification(null);
-    setVerificationMessage("");
-  };
+  const isImageBlockedByAi =
+    imageVerification?.status === "REJECTED" ||
+    (imageVerification?.score !== undefined && getAiPercent(imageVerification.score) >= MAX_ALLOWED_AI_PERCENT);
+  const canProceedWithImage = Boolean(image && imageVerification?.status === "APPROVED" && !isImageBlockedByAi);
 
   const submit = () => {
+    if (!canProceedWithImage) return;
     if (image.startsWith("blob:")) keepImagePreviewRef.current = true;
     onCreate({ id: `draft-${crypto.randomUUID()}`, title, summary: summary.trim(), body: body.trim(), category, image, isDemo: false, isLocalDraft: true, createdAt: new Date().toISOString(), imageVerification: imageVerification ?? undefined });
   };
@@ -486,11 +619,11 @@ function CreateStoryModal({ onClose, onCreate }: { onClose: () => void; onCreate
     <div className={styles.modalBackdrop} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <section ref={dialogRef} className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="create-title" tabIndex={-1}>
         <div className={styles.modalHeader}>
-          <div><p className={styles.asideLabel}>Nueva publicación / paso {step} de 3</p><h2 id="create-title">Crear noticia</h2></div>
+          <div><p className={styles.asideLabel}>Nueva publicación / paso {step} de 4</p><h2 id="create-title">Crear noticia</h2></div>
           <button className={styles.closeButton} type="button" aria-label="Cerrar" onClick={onClose}><X size={20} /></button>
         </div>
-        <div className={styles.stepTrack} aria-label={`Paso ${step} de 3`}>
-          {[FileText, ImageIcon, Eye].map((StepIcon, index) => <span key={index} className={step >= index + 1 ? styles.stepActive : ""}><StepIcon size={15} aria-hidden="true" /></span>)}
+        <div className={styles.stepTrack} aria-label={`Paso ${step} de 4`}>
+          {[FileText, BookOpenText, ImageIcon, Eye].map((StepIcon, index) => <span key={index} className={step >= index + 1 ? styles.stepActive : ""}><StepIcon size={15} aria-hidden="true" /></span>)}
         </div>
 
         {step === 1 && <div className={styles.formStep}>
@@ -505,42 +638,54 @@ function CreateStoryModal({ onClose, onCreate }: { onClose: () => void; onCreate
           <label htmlFor="story-summary">Resumen</label>
           <textarea id="story-summary" value={summary} onChange={(event) => setSummary(event.target.value)} maxLength={280} rows={3} placeholder="Un resumen breve" />
           <label htmlFor="story-body">Contenido</label>
-          <textarea id="story-body" value={body} onChange={(event) => setBody(event.target.value)} rows={5} placeholder="Escribe el contenido" />
-          <label htmlFor="story-image"><ImageIcon size={15} aria-hidden="true" />Imagen ilustrativa para la vista previa</label>
-          <select id="story-image" value={imageFile ? "uploaded" : image} onChange={(event) => selectIllustration(event.target.value)}>
-            {imageFile && <option value="uploaded">Imagen cargada: {imageFile.name}</option>}
-            {visuals.map((item) => <option key={item.image} value={item.image}>{item.category}</option>)}
-          </select>
-          <span className={styles.fieldLabel}>Fotografía de la noticia</span>
-          <div className={styles.fileUploadControl}>
-            <input id="image-upload" className={styles.fileInputHidden} type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { const file = event.target.files?.[0] ?? null; event.target.value = ""; void selectImageFile(file); }} />
-            <label htmlFor="image-upload" className={styles.fileUploadTrigger}>
-              <span className={styles.fileUploadIcon} aria-hidden="true"><Upload size={17} strokeWidth={1.9} /></span>
-              <span className={styles.fileUploadCopy}>
-                <span className={styles.fileUploadTitle}>{imageFile ? "Cambiar fotografía" : "Subir fotografía"}</span>
-                <span className={styles.fileUploadMeta}>{imageFile ? imageFile.name : "JPEG, PNG o WebP · hasta 10 MB"}</span>
-              </span>
-            </label>
-          </div>
-          {isVerifyingImage && <p className={styles.formHint} role="status"><LoaderCircle size={14} aria-hidden="true" />Analizando con el modelo local…</p>}
-          {imageVerification?.classification && <p className={styles.modelResult} role="status">{formatImageVerificationMessage(imageVerification)}</p>}
-          {imageVerification && !imageVerification.classification && <p className={styles.formHint} role="status">{imageVerification.status === "NOT_CONFIGURED" ? "El servicio de análisis no está configurado." : imageVerification.status === "UNAVAILABLE" ? "El servicio de análisis no está disponible; no hay resultado." : "El modelo no pudo emitir un resultado concluyente."}</p>}
-          {verificationMessage && <p className={styles.formHint} role="status">{verificationMessage}</p>}
-          <p className={styles.formHint}>La noticia queda como borrador local y solo vive en esta sesión.</p>
+          <textarea id="story-body" value={body} onChange={(event) => setBody(event.target.value)} rows={6} placeholder="Escribe el contenido" />
         </div>}
 
-        {step === 3 && <div className={styles.previewStep}>
+        {step === 3 && <div className={styles.imageStepLayout}>
+          <div className={styles.formStep}>
+            <span className={styles.fieldLabel}><ImageIcon size={15} aria-hidden="true" />Fotografía de la noticia</span>
+            <div className={styles.fileUploadControl}>
+              <input id="image-upload" className={styles.fileInputHidden} type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { const file = event.target.files?.[0] ?? null; event.target.value = ""; void selectImageFile(file); }} />
+              <label htmlFor="image-upload" className={styles.fileUploadTrigger}>
+                <span className={styles.fileUploadIcon} aria-hidden="true"><Upload size={17} strokeWidth={1.9} /></span>
+                <span className={styles.fileUploadCopy}>
+                  <span className={styles.fileUploadTitle}>{imageFile ? "Cambiar fotografía" : "Subir fotografía"}</span>
+                  <span className={styles.fileUploadMeta}>{imageFile ? imageFile.name : "JPEG, PNG o WebP · hasta 10 MB"}</span>
+                </span>
+              </label>
+            </div>
+            {isVerifyingImage && <p className={styles.formHint} role="status"><LoaderCircle size={14} aria-hidden="true" />Analizando fotografía…</p>}
+            {imageVerification?.classification && <ImageVerificationCard verification={imageVerification} />}
+            {imageVerification && !imageVerification.classification && <p className={styles.formHint} role="status">{imageVerification.status === "NOT_CONFIGURED" ? "El servicio de análisis no está configurado." : imageVerification.status === "UNAVAILABLE" ? "El servicio de análisis no está disponible; no hay resultado." : "El modelo no pudo emitir un resultado concluyente."}</p>}
+            {verificationMessage && <p className={styles.formHint} role="status">{verificationMessage}</p>}
+            <p className={styles.formHint}>La noticia queda como borrador local y solo vive en esta sesión.</p>
+          </div>
+          {image ? (
+            <ImageHeatmapPreview
+              src={image}
+              alt={imageFile ? `Vista previa de ${imageFile.name}` : "Vista previa de la fotografía"}
+              heatmap={imageVerification?.heatmap}
+            />
+          ) : (
+            <div className={styles.stepPreviewEmpty}>
+              <ImageIcon size={28} strokeWidth={1.5} aria-hidden="true" />
+              <span>Aquí verás la vista previa de tu fotografía</span>
+            </div>
+          )}
+        </div>}
+
+        {step === 4 && <div className={styles.previewStep}>
           <span className={styles.demoBadge}>VISTA PREVIA</span>
           <h3>{title}</h3>
           <p className={styles.previewCategory}><MapPin size={13} aria-hidden="true" />{category.toLocaleLowerCase("es")} — Santo Domingo</p>
           <p>{summary}</p>
           <p className={styles.previewBody}>{body}</p>
-          <Image src={image} alt="Vista previa de imagen ilustrativa" width={560} height={300} />
+          {image && <Image src={image} alt="Vista previa de la fotografía de la noticia" width={560} height={300} unoptimized />}
         </div>}
 
         <div className={styles.modalActions}>
           {step > 1 ? <button className={styles.secondaryButton} type="button" onClick={() => setStep((value) => value - 1)}><ArrowLeft size={16} aria-hidden="true" />Atrás</button> : <button className={styles.secondaryButton} type="button" onClick={onClose}>Cancelar</button>}
-          {step < 3 ? <button className={styles.primaryButton} type="button" disabled={isVerifyingImage || (step === 1 ? !title.trim() : !summary.trim() || !body.trim())} onClick={() => setStep((value) => value + 1)}>Continuar<ArrowRight size={16} aria-hidden="true" /></button> : <button className={styles.primaryButton} type="button" disabled={isVerifyingImage} onClick={submit}>Agregar al feed<ArrowRight size={16} aria-hidden="true" /></button>}
+          {step < 4 ? <button className={styles.primaryButton} type="button" disabled={isVerifyingImage || (step === 1 ? !title.trim() : step === 2 ? !summary.trim() || !body.trim() : !canProceedWithImage)} onClick={() => setStep((value) => value + 1)}>Continuar<ArrowRight size={16} aria-hidden="true" /></button> : <button className={styles.primaryButton} type="button" disabled={isVerifyingImage || !canProceedWithImage} onClick={submit}>Agregar al feed<ArrowRight size={16} aria-hidden="true" /></button>}
         </div>
       </section>
     </div>
