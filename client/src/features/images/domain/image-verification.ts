@@ -12,6 +12,12 @@ export type VerifyImageInput = {
   mimeType: "image/jpeg" | "image/png" | "image/webp";
 };
 
+export type ImageVerificationHeatmap = {
+  rows: number;
+  cols: number;
+  values: number[][];
+};
+
 export type ImageVerificationResult = {
   status: ImageVerificationStatus;
   imageSha256: string;
@@ -21,6 +27,7 @@ export type ImageVerificationResult = {
   modelVersion?: string;
   latencyMs?: number;
   reasonCode?: string;
+  heatmap?: ImageVerificationHeatmap;
 };
 
 export interface ImageVerificationPort {

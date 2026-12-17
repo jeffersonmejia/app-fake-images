@@ -9,12 +9,19 @@ import type {
   ImageVerificationResult,
 } from "../domain/image-verification";
 
+const heatmapSchema = z.object({
+  rows: z.number().int().min(1).max(16),
+  cols: z.number().int().min(1).max(16),
+  values: z.array(z.array(z.number().finite().min(0).max(1))).min(1),
+});
+
 const inferenceResponseSchema = z.object({
   image_sha256: z.string().regex(/^[a-f0-9]{64}$/i),
   classification: z.enum(["PROBABLE_REAL", "PROBABLE_AI"]),
   score: z.number().finite().min(0).max(1),
   model_version: z.string().min(1),
   latency_ms: z.number().int().nonnegative(),
+  heatmap: heatmapSchema.optional(),
 });
 
 export class HttpImageVerification implements ImageVerificationPort {
@@ -76,15 +83,17 @@ export class HttpImageVerification implements ImageVerificationPort {
       }
 
       const result = parsed.data;
+      const isRejectedByAiPolicy = Math.round(result.score * 100) >= 70;
       return {
-        status: result.classification === "PROBABLE_REAL" ? "APPROVED" : "REJECTED",
+        status: isRejectedByAiPolicy ? "REJECTED" : "APPROVED",
         imageSha256: result.image_sha256,
         classification: result.classification,
         score: result.score,
         provider: "cnn-frecuencias",
         modelVersion: result.model_version,
         latencyMs: result.latency_ms,
-        reasonCode: result.classification === "PROBABLE_REAL" ? "IMAGE_PROBABLY_REAL" : "IMAGE_PROBABLY_AI",
+        reasonCode: isRejectedByAiPolicy ? "IMAGE_PROBABLY_AI" : "IMAGE_PROBABLY_REAL",
+        heatmap: result.heatmap,
       };
     } catch (error) {
       return {

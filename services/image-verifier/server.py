@@ -13,7 +13,7 @@ import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 import tensorflow as tf
 
-from detector_frecuencias import RADIAL_BINS, extract_image
+from detector_frecuencias import CROP_SIZE, RADIAL_BINS, extract_image, patch_features
 
 
 SERVICE_DIR = Path(__file__).resolve().parent
@@ -32,6 +32,27 @@ def frequency_maps(features: np.ndarray) -> np.ndarray:
     channels = channels.reshape(-1, 2, 63, 2)
     channels = np.pad(channels, ((0, 0), (0, 0), (1, 0), (0, 0)))
     return channels.reshape(-1, 2, 8, 8, 2).transpose(0, 2, 3, 1, 4).reshape(-1, 8, 8, 4)
+
+
+def compute_heatmap(image: Image.Image, max_grid: int = 6) -> dict[str, object]:
+    prepared = image
+    if min(prepared.size) < CROP_SIZE:
+        prepared = ImageOps.pad(prepared, (CROP_SIZE, CROP_SIZE), Image.Resampling.BILINEAR)
+    width, height = prepared.size
+    cols = max(1, min(max_grid, round(width / CROP_SIZE) + 1))
+    rows = max(1, min(max_grid, round(height / CROP_SIZE) + 1))
+    xs = [0] if cols == 1 else [round((width - CROP_SIZE) * i / (cols - 1)) for i in range(cols)]
+    ys = [0] if rows == 1 else [round((height - CROP_SIZE) * j / (rows - 1)) for j in range(rows)]
+    patch_vectors = []
+    for y in ys:
+        for x in xs:
+            crop = prepared.crop((x, y, x + CROP_SIZE, y + CROP_SIZE))
+            feat = patch_features(np.asarray(crop, dtype=np.float32) / 255)
+            patch_vectors.append(np.concatenate((feat, feat)))
+    batch_maps = frequency_maps(np.stack(patch_vectors, axis=0))
+    scores = MODEL(batch_maps, training=False).numpy().reshape(rows, cols)
+    values = [[round(float(max(0.0, min(1.0, value))), 3) for value in row] for row in scores]
+    return {"rows": rows, "cols": cols, "values": values}
 
 
 def load_runtime() -> tuple[tf.keras.Model, float, str]:
@@ -97,6 +118,7 @@ class VerificationHandler(BaseHTTPRequestHandler):
             with Image.open(BytesIO(image_bytes)) as source:
                 prepared = ImageOps.exif_transpose(source).convert("RGB")
                 features = extract_image(prepared)[None, :]
+                heatmap = compute_heatmap(prepared)
             maps = frequency_maps(features)
             score = float(MODEL(maps, training=False).numpy()[0, 0])
             if not math.isfinite(score) or not 0 <= score <= 1:
@@ -109,6 +131,7 @@ class VerificationHandler(BaseHTTPRequestHandler):
                 "score": score,
                 "model_version": MODEL_VERSION,
                 "latency_ms": round((time.perf_counter() - started_at) * 1000),
+                "heatmap": heatmap,
             })
         except (UnidentifiedImageError, OSError, Image.DecompressionBombError, ValueError):
             self._send_json(400, {"error": "INVALID_IMAGE"})
