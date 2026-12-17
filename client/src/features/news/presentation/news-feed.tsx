@@ -172,19 +172,16 @@ function ImageHeatmapPreview({
   src,
   alt,
   heatmap,
-  globalScore,
 }: {
   src: string;
   alt: string;
   heatmap?: ImageVerification["heatmap"];
-  globalScore?: number;
 }) {
   const [showZones, setShowZones] = useState(true);
   const gradBaseId = useId().replace(/:/g, "");
   const highGradId = `${gradBaseId}-high`;
   const midGradId = `${gradBaseId}-mid`;
-  const showHeatmapForImage = (globalScore ?? 0) >= 0.3;
-  const hotspots = heatmap && showHeatmapForImage
+  const hotspots = heatmap
     ? heatmap.values.flatMap((row, rowIndex) =>
         row
           .map((score, colIndex) => ({ score, rowIndex, colIndex }))
@@ -234,15 +231,13 @@ function ImageHeatmapPreview({
             <span className={styles.heatmapScale} aria-hidden="true" />
             <span>IA</span>
           </div>
-          {hotspots.length > 0 && (
-            <button
-              className={styles.heatmapFloatingToggle}
-              type="button"
-              onClick={() => setShowZones((value) => !value)}
-            >
-              {showZones ? "Ocultar" : "Mostrar"}
-            </button>
-          )}
+          <button
+            className={styles.heatmapFloatingToggle}
+            type="button"
+            onClick={() => setShowZones((value) => !value)}
+          >
+            {showZones ? "Ocultar zonas IA" : "Mostrar zonas IA"}
+          </button>
         </div>
       )}
     </div>
@@ -668,7 +663,6 @@ function CreateStoryModal({ onClose, onCreate }: { onClose: () => void; onCreate
               src={image}
               alt={imageFile ? `Vista previa de ${imageFile.name}` : "Vista previa de la fotografía"}
               heatmap={imageVerification?.heatmap}
-              globalScore={imageVerification?.score}
             />
           ) : (
             <div className={styles.stepPreviewEmpty}>
