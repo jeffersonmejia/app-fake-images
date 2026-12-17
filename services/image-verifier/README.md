@@ -1,5 +1,13 @@
 # Servicio local de verificación de imágenes
 
+## Entrenamiento y evaluación
+
+El [cuaderno para Colab](entrenamiento/Detector_CNN_Entrenamiento.ipynb), el [historial de 31 épocas](entrenamiento/historial_entrenamiento.csv) y las [200 predicciones de prueba](entrenamiento/predicciones.csv) proceden del [repositorio de Noelia Mendoza](https://github.com/NoeliaMendoza/detector-imagenes-ia-cnn/tree/be9f923d9f55ba06fbe57c2e299d2b95aa32b963). La [guía original](entrenamiento/README.md) describe la distribución del ZIP. Aquí el servicio usa el mismo archivo de pesos con el nombre `modelo.keras`.
+
+Para ejecutar el script original de consola, extrae el ZIP enlazado en la guía en una carpeta aparte y ejecuta los comandos desde allí. El script espera encontrar juntos ambos módulos Python, `metricas.json` y `detector_cnn.keras`. Para repetir el entrenamiento se necesitan los conjuntos de imágenes indicados en la guía.
+
+## Inferencia local
+
 Servicio privado de inferencia para el modelo CNN de frecuencias. Escucha únicamente en `127.0.0.1:8090`; no publica el archivo del modelo ni guarda las imágenes recibidas.
 
 ## Iniciar
